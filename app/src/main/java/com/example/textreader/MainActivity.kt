@@ -1,10 +1,12 @@
 package com.example.textreader
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -20,6 +22,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -33,7 +36,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -53,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var folderHeaderBar: LinearLayout
     private lateinit var tvCurrentFolder: TextView
     private lateinit var viewerView: LinearLayout
+    private lateinit var tvViewerTitle: TextView
     private lateinit var settingsView: LinearLayout
 
     private lateinit var btnHome: TextView
@@ -270,10 +273,25 @@ class MainActivity : AppCompatActivity() {
 
         val savedScreen = prefs.getString("last_screen", "HOME") ?: "HOME"
         val savedUri = prefs.getString("last_uri", "") ?: ""
+        val savedFolderUri = prefs.getString("last_folder_uri", "") ?: ""
+        val savedFolder = if (savedFolderUri.isNotEmpty()) {
+            bookList.find { it.isFolder && it.uri == savedFolderUri }
+        } else {
+            null
+        }
 
         if (savedScreen == "VIEWER" && savedUri.isNotEmpty()) {
+            if (savedFolder != null) {
+                openedFolderItem = savedFolder
+                tvCurrentFolder.text = "[폴더] ${savedFolder.name}"
+                refreshOpenedFolderInBackground(savedFolder)
+            }
             switchScreen("HOME")
             openBook(savedUri)
+        } else if (savedFolder != null) {
+            openedFolderItem = savedFolder
+            switchScreen("HOME")
+            openFolder(savedFolder)
         } else {
             switchScreen("HOME")
         }
@@ -288,15 +306,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** E-ink 흑백 리더기용: 흰 배경 + 검은 테두리 + 외부 음영 완전 투명 */
-    private fun createBwDialog(contentView: View): AlertDialog {
-        val dialog = AlertDialog.Builder(this)
-            .setView(contentView)
-            .create()
+    /** E-ink 흑백 리더기용: 순수 흰 배경 + 검은 테두리 + 그림자/어두운 배경 없음 */
+    private fun createBwDialog(contentView: View): Dialog {
+        contentView.background = createBoxDrawable()
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(contentView)
         dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0f)
-            setBackgroundDrawable(createBoxDrawable())
+            val widthPx = (resources.displayMetrics.widthPixels * 0.90f).toInt()
+            setLayout(widthPx, ViewGroup.LayoutParams.WRAP_CONTENT)
+            @Suppress("DEPRECATION")
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         return dialog
     }
@@ -374,6 +397,7 @@ class MainActivity : AppCompatActivity() {
         folderHeaderBar = findViewById(R.id.folderHeaderBar)
         tvCurrentFolder = findViewById(R.id.tvCurrentFolder)
         viewerView = findViewById(R.id.viewerView)
+        tvViewerTitle = findViewById(R.id.tvViewerTitle)
         settingsView = findViewById(R.id.settingsView)
 
         btnHome = findViewById(R.id.btnHome)
@@ -482,7 +506,7 @@ class MainActivity : AppCompatActivity() {
                     if (item.isFolder) {
                         openFolder(item)
                     } else {
-                        openBook(item.uri)
+                        openBook(item.uri, knownName = item.name)
                     }
                 }
 
@@ -518,6 +542,24 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** 앱 시작 시 상세페이지 뒤쪽의 폴더 파일 목록도 백그라운드에서 최신 상태로 갱신 */
+    private fun refreshOpenedFolderInBackground(folder: BookItem) {
+        val myToken = ++folderLoadToken
+        val excluded = getHiddenUrisForFolder(folder.uri)
+        Thread {
+            val files = TextFileManager.listTxtFilesInFolder(contentResolver, folder.uri, excluded)
+            runOnUiThread {
+                if (isFinishing || isDestroyed || myToken != folderLoadToken) return@runOnUiThread
+                if (openedFolderItem?.uri != folder.uri) return@runOnUiThread
+                folderFiles.clear()
+                folderFiles.addAll(files)
+                if (currentScreen == "HOME") {
+                    refreshFileListUI()
+                }
+            }
+        }.start()
+    }
+
     private fun closeFolderView() {
         folderLoadToken++
         openedFolderItem = null
@@ -525,6 +567,7 @@ class MainActivity : AppCompatActivity() {
         selectedUris.clear()
         folderHeaderBar.visibility = View.GONE
         refreshFileListUI()
+        saveCurrentState()
     }
 
     private fun getHiddenUrisForFolder(folderUri: String): Set<String> {
@@ -569,7 +612,6 @@ class MainActivity : AppCompatActivity() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
             setPadding(dpToPx(18f), dpToPx(18f), dpToPx(18f), dpToPx(16f))
         }
 
@@ -633,6 +675,7 @@ class MainActivity : AppCompatActivity() {
             fullText = ""
             currentCharOffset = 0
             tvContent.text = ""
+            tvViewerTitle.text = ""
             audioController.onActiveBookCleared()
         }
         selectedUris.clear()
@@ -654,6 +697,7 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) { }
             editor.remove("offset_$u")
             if (prefs.getString("last_uri", "") == u) editor.remove("last_uri")
+            if (prefs.getString("last_folder_uri", "") == u) editor.remove("last_folder_uri")
         }
         editor.apply()
 
@@ -663,6 +707,7 @@ class MainActivity : AppCompatActivity() {
             fullText = ""
             currentCharOffset = 0
             tvContent.text = ""
+            tvViewerTitle.text = ""
             audioController.onActiveBookCleared()
         }
         if (openedFolderItem?.uri in uris) {
@@ -804,7 +849,6 @@ class MainActivity : AppCompatActivity() {
     private fun showAddFileOrFolderDialog() {
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
             setPadding(dpToPx(18f), dpToPx(16f), dpToPx(18f), dpToPx(16f))
         }
 
@@ -893,7 +937,6 @@ class MainActivity : AppCompatActivity() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
             setPadding(dpToPx(14f), dpToPx(14f), dpToPx(14f), dpToPx(12f))
         }
 
@@ -968,6 +1011,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val listHeightPx = (resources.displayMetrics.heightPixels * 0.45f).toInt()
+            .coerceIn(dpToPx(180f), dpToPx(420f))
+
         val lvResults = ListView(this).apply {
             setBackgroundColor(Color.WHITE)
             setDivider(
@@ -978,7 +1024,7 @@ class MainActivity : AppCompatActivity() {
             )
             dividerHeight = dpToPx(1f)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(320f)
+                LinearLayout.LayoutParams.MATCH_PARENT, listHeightPx
             )
         }
 
@@ -1117,7 +1163,7 @@ class MainActivity : AppCompatActivity() {
         lvResults.setOnItemClickListener { _, _, position, _ ->
             val selected = results.getOrNull(position) ?: return@setOnItemClickListener
             dialog.dismiss()
-            openBook(selected.fileUri, overrideOffset = selected.matchOffset)
+            openBook(selected.fileUri, overrideOffset = selected.matchOffset, knownName = selected.fileName)
         }
 
         dialog.show()
@@ -1289,7 +1335,6 @@ class MainActivity : AppCompatActivity() {
 
         val insideFolder = openedFolderItem != null
         folderHeaderBar.visibility = if (screen == "HOME" && insideFolder) View.VISIBLE else View.GONE
-        // 홈 메인 페이지 & 폴더 파일목록 페이지 모두 하단에 삭제/전체삭제 탭바 표시
         bottomBar.visibility = if (screen == "HOME") View.VISIBLE else View.GONE
 
         topBar.visibility = View.VISIBLE
@@ -1303,16 +1348,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ───────── 파일 열기 & 본문 표시 ─────────
-    private fun openBook(uriStr: String, overrideOffset: Int? = null) {
+    private fun openBook(uriStr: String, overrideOffset: Int? = null, knownName: String? = null) {
         saveCurrentState()
         val myToken = ++loadToken
+        val hintName = knownName
+            ?: bookList.find { !it.isFolder && it.uri == uriStr }?.name
+            ?: folderFiles.find { it.uri == uriStr }?.name
 
         Thread {
             var text: String? = null
             var blanks: Pair<IntArray, IntArray> = Pair(IntArray(0), IntArray(0))
+            var resolvedName = hintName
             try {
                 text = TextFileManager.readTextFile(contentResolver, uriStr)
-                if (text != null) blanks = TextFileManager.scanBlankLines(text)
+                if (text != null) {
+                    blanks = TextFileManager.scanBlankLines(text)
+                    if (resolvedName.isNullOrBlank()) {
+                        resolvedName = TextFileManager.getFileName(contentResolver, Uri.parse(uriStr))
+                    }
+                }
             } catch (_: Throwable) {
                 text = null
             }
@@ -1328,13 +1382,18 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     blankStarts = blanks.first
                     blankEnds = blanks.second
-                    showBook(uriStr, text, overrideOffset)
+                    showBook(uriStr, resolvedName ?: "문서.txt", text, overrideOffset)
                 }
             }
         }.start()
     }
 
-    private fun showBook(uriStr: String, text: String, overrideOffset: Int? = null) {
+    private fun showBook(
+        uriStr: String,
+        fileName: String,
+        text: String,
+        overrideOffset: Int? = null
+    ) {
         val targetOffset = (overrideOffset ?: prefs.getInt("offset_$uriStr", 0))
             .coerceIn(0, text.length)
 
@@ -1342,6 +1401,7 @@ class MainActivity : AppCompatActivity() {
         fullText = text
         currentUriString = uriStr
         currentCharOffset = targetOffset
+        tvViewerTitle.text = fileName
         resetSearchState()
         searchBar.visibility = View.GONE
 
@@ -1436,10 +1496,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveCurrentState() {
+        uiHandler.removeCallbacks(saveRunnable)
         audioController.savePosition()
         val editor = prefs.edit()
         val screenToSave = if (currentScreen == "SETTINGS") previousScreenBeforeSettings else currentScreen
         editor.putString("last_screen", screenToSave)
+
+        val folderUri = openedFolderItem?.uri ?: ""
+        if (folderUri.isNotEmpty()) {
+            editor.putString("last_folder_uri", folderUri)
+        } else {
+            editor.remove("last_folder_uri")
+        }
 
         if (currentUriString.isNotEmpty()) {
             editor.putString("last_uri", currentUriString)
