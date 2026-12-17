@@ -56,13 +56,13 @@
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnClose"
+                android:id="@+id/btnBack"
                 android:layout_width="0dp"
                 android:layout_height="40dp"
                 android:layout_marginHorizontal="3dp"
                 android:layout_weight="1"
                 android:gravity="center"
-                android:text="닫기"
+                android:text="←뒤로"
                 android:textColor="#000000"
                 android:textStyle="bold" />
 
@@ -156,7 +156,7 @@
             android:background="#000000" />
     </LinearLayout>
 
-    <!-- 1. 메인 홈 화면 -->
+    <!-- 1. 메인 홈 화면 & 폴더 내 파일목록 화면 -->
     <LinearLayout
         android:id="@+id/homeView"
         android:layout_width="match_parent"
@@ -166,6 +166,7 @@
         android:orientation="vertical"
         android:visibility="visible">
 
+        <!-- 폴더 내부일 때 현재 폴더명 표시 -->
         <LinearLayout
             android:id="@+id/folderHeaderBar"
             android:layout_width="match_parent"
@@ -174,36 +175,17 @@
             android:orientation="vertical"
             android:visibility="gone">
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/tvCurrentFolder"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="8dp">
-
-                <TextView
-                    android:id="@+id/btnBackToMain"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="← 전체 목록"
-                    android:textColor="#000000"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/tvCurrentFolder"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:singleLine="true"
-                    android:textColor="#000000"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:ellipsize="end"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="10dp"
+                android:singleLine="true"
+                android:textColor="#000000"
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
             <View
                 android:layout_width="match_parent"
@@ -239,7 +221,7 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- 2. 파일 뷰어 화면 -->
+    <!-- 2. 파일 뷰어 화면 (상세페이지) -->
     <LinearLayout
         android:id="@+id/viewerView"
         android:layout_width="match_parent"
@@ -814,7 +796,7 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- 4. 하단 고정 탭바 -->
+    <!-- 4. 하단 고정 탭바 (홈 메인 & 폴더 파일목록에서 표시) -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
@@ -835,17 +817,6 @@
             android:orientation="horizontal"
             android:paddingHorizontal="8dp"
             android:paddingVertical="6dp">
-
-            <TextView
-                android:id="@+id/btnSelect"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_marginHorizontal="3dp"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="선택"
-                android:textColor="#000000"
-                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnDelete"
