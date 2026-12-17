@@ -827,7 +827,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dpToPx(8f), 0, dpToPx(6f))
         }
 
-        val divider = View(this).apply {
+        val listTopDivider = View(this).apply {
             setBackgroundColor(Color.BLACK)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(1f)
@@ -836,10 +836,12 @@ class MainActivity : AppCompatActivity() {
 
         val lvResults = ListView(this).apply {
             setBackgroundColor(Color.WHITE)
-            divider = GradientDrawable().apply {
-                setColor(Color.LTGRAY)
-                setSize(0, dpToPx(1f))
-            }
+            setDivider(
+                GradientDrawable().apply {
+                    setColor(Color.LTGRAY)
+                    setSize(0, dpToPx(1f))
+                }
+            )
             dividerHeight = dpToPx(1f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(320f)
@@ -905,7 +907,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(tvTitle)
         container.addView(inputRow)
         container.addView(tvStatus)
-        container.addView(divider)
+        container.addView(listTopDivider)
         container.addView(lvResults)
 
         val dialog = AlertDialog.Builder(this)
