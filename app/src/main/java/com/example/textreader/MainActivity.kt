@@ -20,6 +20,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
@@ -50,7 +51,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bottomBar: LinearLayout
     private lateinit var homeView: LinearLayout
     private lateinit var folderHeaderBar: LinearLayout
-    private lateinit var btnBackToMain: TextView
     private lateinit var tvCurrentFolder: TextView
     private lateinit var viewerView: LinearLayout
     private lateinit var settingsView: LinearLayout
@@ -58,10 +58,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnHome: TextView
     private lateinit var btnFile: TextView
     private lateinit var btnSearch: TextView
-    private lateinit var btnClose: TextView
+    private lateinit var btnBack: TextView
     private lateinit var btnSettings: TextView
 
-    private lateinit var btnSelect: TextView
     private lateinit var btnDelete: TextView
     private lateinit var btnDeleteAll: TextView
 
@@ -107,8 +106,7 @@ class MainActivity : AppCompatActivity() {
     private var openedFolderItem: BookItem? = null
     private var folderLoadToken = 0
 
-    // 메인 목록 선택 상태
-    private var selectMode = false
+    // 목록 선택 상태 (○ -> ◉)
     private val selectedUris = mutableSetOf<String>()
 
     private var currentScreen = "HOME"
@@ -198,6 +196,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "이미 목록에 있는 파일입니다.", Toast.LENGTH_SHORT).show()
             }
             openedFolderItem = null
+            selectedUris.clear()
             switchScreen("HOME")
         }
     }
@@ -221,6 +220,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "이미 목록에 있는 폴더입니다.", Toast.LENGTH_SHORT).show()
             }
             openedFolderItem = null
+            selectedUris.clear()
             switchScreen("HOME")
         }
     }
@@ -267,7 +267,6 @@ class MainActivity : AppCompatActivity() {
         setupListeners()
         setupBackNavigation()
         fillSettingsInputs()
-        updateSelectButtonUI()
 
         val savedScreen = prefs.getString("last_screen", "HOME") ?: "HOME"
         val savedUri = prefs.getString("last_uri", "") ?: ""
@@ -280,12 +279,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ───────── 스타일 ─────────
+    // ───────── 스타일 & 흑백 팝업 공통 ─────────
     private fun createBoxDrawable(bold: Boolean = false): GradientDrawable {
         return GradientDrawable().apply {
             setColor(Color.WHITE)
             setStroke(dpToPx(if (bold) 3f else 1.5f), Color.BLACK)
             cornerRadius = dpToPx(8f).toFloat()
+        }
+    }
+
+    /** E-ink 흑백 리더기용: 흰 배경 + 검은 테두리 + 외부 음영 완전 투명 */
+    private fun createBwDialog(contentView: View): AlertDialog {
+        val dialog = AlertDialog.Builder(this)
+            .setView(contentView)
+            .create()
+        dialog.window?.apply {
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0f)
+            setBackgroundDrawable(createBoxDrawable())
+        }
+        return dialog
+    }
+
+    private fun createPopupButton(label: String): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextColor(Color.BLACK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, btnTextSizeSp)
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = createBoxDrawable()
+            setPadding(dpToPx(14f), 0, dpToPx(14f), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dpToPx(maxOf(40f, boxHeightDp))
+            )
         }
     }
 
@@ -298,17 +326,16 @@ class MainActivity : AppCompatActivity() {
         updateBoxStyle(btnHome, currentScreen == "HOME")
         updateBoxStyle(btnFile, false)
         updateBoxStyle(btnSearch, currentScreen == "VIEWER" && searchBar.visibility == View.VISIBLE)
-        updateBoxStyle(btnClose, false)
+        updateBoxStyle(btnBack, false)
         updateBoxStyle(btnSettings, currentScreen == "SETTINGS")
     }
 
     private fun applyButtonBorders() {
         val boxViews = listOf<View>(
-            btnHome, btnFile, btnSearch, btnClose, btnSettings,
-            btnBackToMain,
+            btnHome, btnFile, btnSearch, btnBack, btnSettings,
             etSearchQuery, btnGoMatch, btnCloseSearch,
             btnSaveSettings,
-            btnSelect, btnDelete, btnDeleteAll,
+            btnDelete, btnDeleteAll,
             etBoxHeight, etBtnTextSize, etListTextSize, etListSpacing,
             etBodyTextSize, etBodySpacing, etParaGap, etPageTextSize,
             etRewindSeconds, etForwardSeconds
@@ -345,7 +372,6 @@ class MainActivity : AppCompatActivity() {
         bottomBar = findViewById(R.id.bottomBar)
         homeView = findViewById(R.id.homeView)
         folderHeaderBar = findViewById(R.id.folderHeaderBar)
-        btnBackToMain = findViewById(R.id.btnBackToMain)
         tvCurrentFolder = findViewById(R.id.tvCurrentFolder)
         viewerView = findViewById(R.id.viewerView)
         settingsView = findViewById(R.id.settingsView)
@@ -353,10 +379,9 @@ class MainActivity : AppCompatActivity() {
         btnHome = findViewById(R.id.btnHome)
         btnFile = findViewById(R.id.btnFile)
         btnSearch = findViewById(R.id.btnSearch)
-        btnClose = findViewById(R.id.btnClose)
+        btnBack = findViewById(R.id.btnBack)
         btnSettings = findViewById(R.id.btnSettings)
 
-        btnSelect = findViewById(R.id.btnSelect)
         btnDelete = findViewById(R.id.btnDelete)
         btnDeleteAll = findViewById(R.id.btnDeleteAll)
 
@@ -428,54 +453,39 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val item = getItem(position)!!
-                val insideFolder = openedFolderItem != null
                 val padV = dpToPx(listTextSizeSp * 0.6f)
                 val padH = dpToPx(8f)
 
                 holder.tvMark.setTextSize(TypedValue.COMPLEX_UNIT_SP, listTextSizeSp)
                 holder.tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, listTextSizeSp)
 
-                if (insideFolder) {
-                    holder.tvMark.visibility = View.GONE
-                    holder.tvTitle.setPadding(padH + dpToPx(14f), padV, padH, padV)
+                holder.tvMark.visibility = View.VISIBLE
+                holder.tvMark.text = if (selectedUris.contains(item.uri)) "◉" else "○"
+                holder.tvMark.setPadding(padH + dpToPx(10f), padV, dpToPx(8f), padV)
+                holder.tvTitle.setPadding(0, padV, padH, padV)
+
+                val displayText = if (item.isFolder) {
+                    "[폴더] ${item.name}"
+                } else {
                     val savedOffset = prefs.getInt("offset_${item.uri}", 0)
                     val statusText = if (savedOffset > 0) " (읽는 중)" else ""
-                    holder.tvTitle.text = "${item.name}$statusText"
-                    holder.tvTitle.setOnClickListener { openBook(item.uri) }
-                    row.setOnClickListener { openBook(item.uri) }
-                } else {
-                    holder.tvMark.visibility = View.VISIBLE
-                    holder.tvMark.text = if (selectedUris.contains(item.uri)) "◉" else "○"
-                    holder.tvMark.setPadding(padH + dpToPx(10f), padV, dpToPx(8f), padV)
-                    holder.tvTitle.setPadding(0, padV, padH, padV)
+                    "${item.name}$statusText"
+                }
+                holder.tvTitle.text = displayText
 
-                    val displayText = if (item.isFolder) {
-                        "[폴더] ${item.name}"
+                holder.tvMark.setOnClickListener {
+                    if (!selectedUris.add(item.uri)) selectedUris.remove(item.uri)
+                    fileAdapter.notifyDataSetChanged()
+                }
+
+                holder.tvTitle.setOnClickListener {
+                    if (item.isFolder) {
+                        openFolder(item)
                     } else {
-                        val savedOffset = prefs.getInt("offset_${item.uri}", 0)
-                        val statusText = if (savedOffset > 0) " (읽는 중)" else ""
-                        "${item.name}$statusText"
-                    }
-                    holder.tvTitle.text = displayText
-
-                    val toggleSelection = {
-                        if (!selectedUris.add(item.uri)) selectedUris.remove(item.uri)
-                        fileAdapter.notifyDataSetChanged()
-                    }
-                    holder.tvMark.setOnClickListener { toggleSelection() }
-                    holder.tvTitle.setOnClickListener {
-                        if (selectMode) {
-                            toggleSelection()
-                        } else if (item.isFolder) {
-                            openFolder(item)
-                        } else {
-                            openBook(item.uri)
-                        }
-                    }
-                    row.setOnClickListener {
-                        if (selectMode) toggleSelection()
+                        openBook(item.uri)
                     }
                 }
+
                 return row
             }
         }
@@ -485,10 +495,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun openFolder(folder: BookItem) {
         openedFolderItem = folder
-        setSelectMode(false)
-        tvCurrentFolder.text = folder.name
+        selectedUris.clear()
+        tvCurrentFolder.text = "[폴더] ${folder.name}"
         folderHeaderBar.visibility = View.VISIBLE
-        bottomBar.visibility = View.GONE
 
         val myToken = ++folderLoadToken
         folderFiles.clear()
@@ -496,8 +505,9 @@ class MainActivity : AppCompatActivity() {
         tvEmptyHome.text = "폴더를 불러오는 중..."
         tvEmptyHome.visibility = View.VISIBLE
 
+        val excluded = getHiddenUrisForFolder(folder.uri)
         Thread {
-            val files = TextFileManager.listTxtFilesInFolder(contentResolver, folder.uri)
+            val files = TextFileManager.listTxtFilesInFolder(contentResolver, folder.uri, excluded)
             runOnUiThread {
                 if (isFinishing || isDestroyed || myToken != folderLoadToken) return@runOnUiThread
                 if (openedFolderItem?.uri != folder.uri) return@runOnUiThread
@@ -512,22 +522,28 @@ class MainActivity : AppCompatActivity() {
         folderLoadToken++
         openedFolderItem = null
         folderFiles.clear()
+        selectedUris.clear()
         folderHeaderBar.visibility = View.GONE
-        if (currentScreen == "HOME") {
-            bottomBar.visibility = View.VISIBLE
-        }
         refreshFileListUI()
     }
 
-    private fun updateSelectButtonUI() {
-        updateBoxStyle(btnSelect, selectMode)
+    private fun getHiddenUrisForFolder(folderUri: String): Set<String> {
+        val raw = prefs.getString("hidden_folder_$folderUri", "") ?: ""
+        if (raw.isEmpty()) return emptySet()
+        val set = HashSet<String>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) set.add(arr.getString(i))
+        } catch (_: Exception) { }
+        return set
     }
 
-    private fun setSelectMode(on: Boolean) {
-        selectMode = on
-        if (!on) selectedUris.clear()
-        updateSelectButtonUI()
-        fileAdapter.notifyDataSetChanged()
+    private fun addHiddenUrisForFolder(folderUri: String, urisToHide: Set<String>) {
+        val merged = getHiddenUrisForFolder(folderUri).toMutableSet()
+        merged.addAll(urisToHide)
+        val arr = JSONArray()
+        for (u in merged) arr.put(u)
+        prefs.edit().putString("hidden_folder_$folderUri", arr.toString()).apply()
     }
 
     private fun deleteSelected() {
@@ -535,19 +551,92 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "삭제할 항목 앞의 ○를 먼저 선택하세요.", Toast.LENGTH_SHORT).show()
             return
         }
-        removeBooks(selectedUris.toSet())
+        val folder = openedFolderItem
+        if (folder != null) {
+            removeFolderFilesFromList(folder, selectedUris.toSet())
+        } else {
+            removeBooks(selectedUris.toSet())
+        }
     }
 
     private fun confirmDeleteAll() {
-        if (bookList.isEmpty()) {
+        val folder = openedFolderItem
+        val targetCount = if (folder != null) folderFiles.size else bookList.size
+        if (targetCount == 0) {
             Toast.makeText(this, "삭제할 항목이 없습니다.", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this)
-            .setMessage("목록의 항목 ${bookList.size}개를 모두 삭제할까요?\n(원본 파일과 폴더는 지워지지 않습니다)")
-            .setPositiveButton("전체삭제") { _, _ -> removeBooks(bookList.map { it.uri }.toSet()) }
-            .setNegativeButton("취소", null)
-            .show()
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(dpToPx(18f), dpToPx(18f), dpToPx(18f), dpToPx(16f))
+        }
+
+        val tvMessage = TextView(this).apply {
+            text = "목록의 항목 ${targetCount}개를 모두 삭제할까요?\n(원본 파일과 폴더는 지워지지 않습니다)"
+            setTextColor(Color.BLACK)
+            textSize = 16f
+            setPadding(0, 0, 0, dpToPx(16f))
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val btnCancel = createPopupButton("취소").apply {
+            layoutParams = LinearLayout.LayoutParams(0, dpToPx(maxOf(40f, boxHeightDp)), 1f)
+                .apply { marginEnd = dpToPx(6f) }
+        }
+
+        val btnConfirm = createPopupButton("전체삭제").apply {
+            layoutParams = LinearLayout.LayoutParams(0, dpToPx(maxOf(40f, boxHeightDp)), 1f)
+                .apply { marginStart = dpToPx(6f) }
+        }
+
+        btnRow.addView(btnCancel)
+        btnRow.addView(btnConfirm)
+        container.addView(tvMessage)
+        container.addView(btnRow)
+
+        val dialog = createBwDialog(container)
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnConfirm.setOnClickListener {
+            dialog.dismiss()
+            if (folder != null) {
+                removeFolderFilesFromList(folder, folderFiles.map { it.uri }.toSet())
+            } else {
+                removeBooks(bookList.map { it.uri }.toSet())
+            }
+        }
+        dialog.show()
+    }
+
+    private fun removeFolderFilesFromList(folder: BookItem, uris: Set<String>) {
+        loadToken++
+        audioController.onBooksRemoved(uris)
+        addHiddenUrisForFolder(folder.uri, uris)
+
+        val editor = prefs.edit()
+        for (u in uris) {
+            editor.remove("audio_$u")
+            editor.remove("audiopos_$u")
+            editor.remove("offset_$u")
+            if (prefs.getString("last_uri", "") == u) editor.remove("last_uri")
+        }
+        editor.apply()
+
+        folderFiles.removeAll { it.uri in uris }
+        if (currentUriString in uris) {
+            currentUriString = ""
+            fullText = ""
+            currentCharOffset = 0
+            tvContent.text = ""
+            audioController.onActiveBookCleared()
+        }
+        selectedUris.clear()
+        refreshFileListUI()
     }
 
     private fun removeBooks(uris: Set<String>) {
@@ -557,6 +646,7 @@ class MainActivity : AppCompatActivity() {
         for (u in uris) {
             editor.remove("audio_$u")
             editor.remove("audiopos_$u")
+            editor.remove("hidden_folder_$u")
             try {
                 contentResolver.releasePersistableUriPermission(
                     Uri.parse(u), Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -580,11 +670,11 @@ class MainActivity : AppCompatActivity() {
             folderFiles.clear()
         }
         saveBookList()
-        setSelectMode(false)
+        selectedUris.clear()
         refreshFileListUI()
     }
 
-    // ───────── 리스너 & 검색 ─────────
+    // ───────── 리스너 & 상단 [←뒤로] / [검색] ─────────
     @SuppressLint("ClickableViewAccessibility")
     private fun setupListeners() {
         btnHome.setOnClickListener {
@@ -592,11 +682,8 @@ class MainActivity : AppCompatActivity() {
             saveCurrentState()
             openedFolderItem = null
             folderFiles.clear()
+            selectedUris.clear()
             switchScreen("HOME")
-        }
-
-        btnBackToMain.setOnClickListener {
-            closeFolderView()
         }
 
         btnFile.setOnClickListener {
@@ -608,9 +695,8 @@ class MainActivity : AppCompatActivity() {
             handleSearchButtonClick()
         }
 
-        btnClose.setOnClickListener {
-            saveCurrentState()
-            finishAffinity()
+        btnBack.setOnClickListener {
+            handleTopBackButtonClick()
         }
 
         btnSettings.setOnClickListener {
@@ -622,7 +708,6 @@ class MainActivity : AppCompatActivity() {
             switchScreen("SETTINGS")
         }
 
-        btnSelect.setOnClickListener { setSelectMode(!selectMode) }
         btnDelete.setOnClickListener { deleteSelected() }
         btnDeleteAll.setOnClickListener { confirmDeleteAll() }
 
@@ -665,6 +750,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleTopBackButtonClick() {
+        when {
+            searchBar.visibility == View.VISIBLE -> hideSearchBar()
+            currentScreen == "SETTINGS" -> {
+                val target = if (previousScreenBeforeSettings == "VIEWER" && fullText.isNotEmpty()) {
+                    "VIEWER"
+                } else {
+                    "HOME"
+                }
+                switchScreen(target)
+            }
+            currentScreen == "VIEWER" -> {
+                saveCurrentState()
+                switchScreen("HOME")
+            }
+            currentScreen == "HOME" && openedFolderItem != null -> {
+                closeFolderView()
+            }
+        }
+    }
+
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -686,6 +792,7 @@ class MainActivity : AppCompatActivity() {
                         closeFolderView()
                     }
                     else -> {
+                        saveCurrentState()
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
                     }
@@ -695,18 +802,44 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAddFileOrFolderDialog() {
-        val options = arrayOf("파일 추가 (TXT)", "폴더 추가")
-        AlertDialog.Builder(this)
-            .setTitle("추가할 항목 선택")
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    openDocumentLauncher.launch(arrayOf("text/plain", "text/*"))
-                } else {
-                    openFolderLauncher.launch(null)
-                }
-            }
-            .setNegativeButton("취소", null)
-            .show()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(dpToPx(18f), dpToPx(16f), dpToPx(18f), dpToPx(16f))
+        }
+
+        val tvTitle = TextView(this).apply {
+            text = "추가할 항목 선택"
+            setTextColor(Color.BLACK)
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dpToPx(12f))
+        }
+
+        val btnAddFile = createPopupButton("파일 추가 (TXT)").apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = dpToPx(8f)
+        }
+        val btnAddFolder = createPopupButton("폴더 추가").apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = dpToPx(8f)
+        }
+        val btnCancel = createPopupButton("취소")
+
+        container.addView(tvTitle)
+        container.addView(btnAddFile)
+        container.addView(btnAddFolder)
+        container.addView(btnCancel)
+
+        val dialog = createBwDialog(container)
+        btnAddFile.setOnClickListener {
+            dialog.dismiss()
+            openDocumentLauncher.launch(arrayOf("text/plain", "text/*"))
+        }
+        btnAddFolder.setOnClickListener {
+            dialog.dismiss()
+            openFolderLauncher.launch(null)
+        }
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        dialog.show()
     }
 
     /** 검색 모드 2가지: (1) 상세페이지 내 검색 (2) 폴더 선택 상태에서 폴더 내 전체 TXT 검색 */
@@ -756,6 +889,7 @@ class MainActivity : AppCompatActivity() {
         var searchCancelled = false
         var searchJobId = 0
         val results = ArrayList<FolderSearchResult>()
+        val excluded = getHiddenUrisForFolder(folder.uri)
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -778,7 +912,7 @@ class MainActivity : AppCompatActivity() {
 
         val etPopupQuery = EditText(this).apply {
             hint = "검색어 입력"
-            setHintTextColor(Color.DKGRAY)
+            setHintTextColor(Color.BLACK)
             setTextColor(Color.BLACK)
             textSize = 15f
             isSingleLine = true
@@ -822,7 +956,7 @@ class MainActivity : AppCompatActivity() {
 
         val tvStatus = TextView(this).apply {
             text = "검색어를 입력하고 검색을 누르세요."
-            setTextColor(Color.DKGRAY)
+            setTextColor(Color.BLACK)
             textSize = 13f
             setPadding(0, dpToPx(8f), 0, dpToPx(6f))
         }
@@ -838,7 +972,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.WHITE)
             setDivider(
                 GradientDrawable().apply {
-                    setColor(Color.LTGRAY)
+                    setColor(Color.BLACK)
                     setSize(0, dpToPx(1f))
                 }
             )
@@ -864,7 +998,7 @@ class MainActivity : AppCompatActivity() {
                         setTypeface(null, Typeface.BOLD)
                     }
                     val tvSnippet = TextView(context).apply {
-                        setTextColor(Color.DKGRAY)
+                        setTextColor(Color.BLACK)
                         textSize = 13.5f
                         setPadding(0, dpToPx(3f), 0, 0)
                     }
@@ -910,10 +1044,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(listTopDivider)
         container.addView(lvResults)
 
-        val dialog = AlertDialog.Builder(this)
-            .setView(container)
-            .create()
-        dialog.window?.setBackgroundDrawable(createBoxDrawable())
+        val dialog = createBwDialog(container)
 
         dialog.setOnDismissListener {
             searchCancelled = true
@@ -942,6 +1073,7 @@ class MainActivity : AppCompatActivity() {
                         contentResolver = contentResolver,
                         treeUriStr = folder.uri,
                         rawQuery = query,
+                        excludedUris = excluded,
                         isCancelled = { searchCancelled || myJob != searchJobId || isFinishing || isDestroyed },
                         onProgress = { done, total ->
                             runOnUiThread {
@@ -1073,9 +1205,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyAllSizes() {
         val heightPx = dpToPx(boxHeightDp)
         val heightViews = listOf<TextView>(
-            btnHome, btnFile, btnSearch, btnClose, btnSettings,
+            btnHome, btnFile, btnSearch, btnBack, btnSettings,
             btnGoMatch, btnCloseSearch, btnSaveSettings,
-            btnSelect, btnDelete, btnDeleteAll
+            btnDelete, btnDeleteAll
         )
         for (v in heightViews) {
             val lp = v.layoutParams
@@ -1157,14 +1289,15 @@ class MainActivity : AppCompatActivity() {
 
         val insideFolder = openedFolderItem != null
         folderHeaderBar.visibility = if (screen == "HOME" && insideFolder) View.VISIBLE else View.GONE
-        bottomBar.visibility = if (screen == "HOME" && !insideFolder) View.VISIBLE else View.GONE
+        // 홈 메인 페이지 & 폴더 파일목록 페이지 모두 하단에 삭제/전체삭제 탭바 표시
+        bottomBar.visibility = if (screen == "HOME") View.VISIBLE else View.GONE
 
         topBar.visibility = View.VISIBLE
         updateTopBarButtonStyles()
         if (screen == "HOME") {
             refreshFileListUI()
-        } else if (selectMode) {
-            setSelectMode(false)
+        } else {
+            selectedUris.clear()
         }
         saveCurrentState()
     }
@@ -1491,6 +1624,11 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         uiHandler.removeCallbacks(saveRunnable)
+        saveCurrentState()
+    }
+
+    override fun onStop() {
+        super.onStop()
         saveCurrentState()
     }
 
