@@ -166,7 +166,6 @@
         android:orientation="vertical"
         android:visibility="visible">
 
-        <!-- 폴더 내부일 때 현재 폴더명 표시 -->
         <LinearLayout
             android:id="@+id/folderHeaderBar"
             android:layout_width="match_parent"
@@ -230,6 +229,32 @@
         android:background="#FFFFFF"
         android:orientation="vertical"
         android:visibility="gone">
+
+        <!-- 상세페이지 상단 파일명 표기 -->
+        <LinearLayout
+            android:id="@+id/viewerHeaderBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#FFFFFF"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvViewerTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="9dp"
+                android:singleLine="true"
+                android:textColor="#000000"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#000000" />
+        </LinearLayout>
 
         <ScrollView
             android:id="@+id/scrollView"
