@@ -253,8 +253,12 @@ object TextFileManager {
         return segment.substringAfterLast(':').substringAfterLast('/').ifBlank { "폴더" }
     }
 
-    /** 선택한 폴더 바로 아래에 있는 .txt 파일만 조회 (하위 폴더 제외) */
-    fun listTxtFilesInFolder(contentResolver: ContentResolver, treeUriStr: String): List<BookItem> {
+    /** 선택한 폴더 바로 아래에 있는 .txt 파일만 조회 (하위 폴더 및 목록에서 삭제한 항목 제외) */
+    fun listTxtFilesInFolder(
+        contentResolver: ContentResolver,
+        treeUriStr: String,
+        excludedUris: Set<String> = emptySet()
+    ): List<BookItem> {
         val result = ArrayList<BookItem>()
         try {
             val treeUri = Uri.parse(treeUriStr)
@@ -279,8 +283,10 @@ object TextFileManager {
                     val isTxt = name.endsWith(".txt", ignoreCase = true) ||
                         mime.equals("text/plain", ignoreCase = true)
                     if (isTxt) {
-                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                        result.add(BookItem(childUri.toString(), name, isFolder = false))
+                        val childUriStr = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                        if (childUriStr !in excludedUris) {
+                            result.add(BookItem(childUriStr, name, isFolder = false))
+                        }
                     }
                 }
             }
@@ -294,6 +300,7 @@ object TextFileManager {
         contentResolver: ContentResolver,
         treeUriStr: String,
         rawQuery: String,
+        excludedUris: Set<String> = emptySet(),
         isCancelled: () -> Boolean,
         onProgress: (done: Int, total: Int) -> Unit,
         onComplete: (results: List<FolderSearchResult>, totalFiles: Int, truncated: Boolean) -> Unit
@@ -304,7 +311,7 @@ object TextFileManager {
             return
         }
 
-        val files = listTxtFilesInFolder(contentResolver, treeUriStr)
+        val files = listTxtFilesInFolder(contentResolver, treeUriStr, excludedUris)
         val results = ArrayList<FolderSearchResult>()
         var truncated = false
 
